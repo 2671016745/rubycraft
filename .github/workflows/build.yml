@@ -144,17 +144,21 @@ jobs:
             echo "JAR not found: $JAR" >&2
             exit 1
           fi
-          # 解析标签指向的提交：附注标签要先取 tag 对象再取其目标提交；
-          # 标签不存在时 gh api 失败，TAG_COMMIT 保持为空
+          # 解析标签指向的提交，仅用于“没有 Release 但同名标签已存在”的拦截；
+          # 查不到（网络抖动等）时 TAG_KNOWN=false，不据此跳过
           TAG_COMMIT=''
+          TAG_KNOWN=false
           if TAG_INFO=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" 2>/dev/null); then
+            TAG_KNOWN=true
             TAG_COMMIT=$(echo "$TAG_INFO" | jq -r '.object.sha')
             if [ "$(echo "$TAG_INFO" | jq -r '.object.type')" = "tag" ]; then
               TAG_COMMIT=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$TAG_COMMIT" 2>/dev/null | jq -r '.object.sha')
             fi
           fi
 
-          REL_INFO=$(gh release view "v$VERSION" --json isDraft 2>/dev/null || true)
+          # targetCommitish 直接给出 Release 创建时的目标提交，
+          # 校验“Release 归属”不需要绕道标签，也不会因标签查询失败而误判
+          REL_INFO=$(gh release view "v$VERSION" --json isDraft,targetCommitish 2>/dev/null || true)
 
           if [ -z "$REL_INFO" ]; then
             # 首次发布：只允许没有“更新的成功构建”时执行。
@@ -166,7 +170,7 @@ jobs:
               echo "存在更新的成功构建 $NEWER_OK，本次跳过首次发布"
               exit 0
             fi
-            if [ -n "$TAG_COMMIT" ] && [ "$TAG_COMMIT" != "$GITHUB_SHA" ]; then
+            if [ "$TAG_KNOWN" = "true" ] && [ "$TAG_COMMIT" != "$GITHUB_SHA" ]; then
               echo "同名标签 v$VERSION 指向 $TAG_COMMIT，不是本次构建，跳过"
               exit 0
             fi
@@ -190,9 +194,10 @@ jobs:
               exit 1
             fi
           else
-            # 只有明确验证标签指向本次构建才继续；查不到标签（空）同样视为不匹配
-            if [ "$TAG_COMMIT" != "$GITHUB_SHA" ]; then
-              echo "Release v$VERSION 的标签指向 ${TAG_COMMIT:-未知}，不是本次构建 $GITHUB_SHA，跳过"
+            # 用 Release 自己的目标提交校验归属：查不到或指向别的提交都跳过
+            TARGET=$(echo "$REL_INFO" | jq -r '.targetCommitish // empty')
+            if [ "$TARGET" != "$GITHUB_SHA" ]; then
+              echo "Release v$VERSION 的目标提交是 ${TARGET:-未知}，不是本次构建 $GITHUB_SHA，跳过"
               exit 0
             fi
             if [ "$(echo "$REL_INFO" | jq -r '.isDraft')" = "true" ]; then
