@@ -143,12 +143,19 @@ jobs:
             fi
             gh release upload "v$VERSION" "$JAR" --clobber
           else
+            # 首次发布只允许 main 的最新提交执行：重叠运行时旧运行直接退出，
+            # 由最新运行的 Release 任务负责发布，避免两个运行争相创建同一版本
+            MAIN_SHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq '.sha' 2>/dev/null || echo '')
+            if [ "$MAIN_SHA" != "$GITHUB_SHA" ]; then
+              echo "main 最新提交是 $MAIN_SHA，不是本次构建 $GITHUB_SHA，跳过首次发布"
+              exit 0
+            fi
             # 先建草稿、上传并验证 JAR，再公开发布，避免“Release 已公开但附件缺失”
             gh release create "v$VERSION" --draft --target "$GITHUB_SHA" \
               --title "RubyCraft $VERSION" \
               --notes "Minecraft 1.21.1 / NeoForge 21.1.176 自动构建产物"
             gh release upload "v$VERSION" "$JAR"
-            if ! gh release view "v$VERSION" --json assets --jq '.assets[].name' | grep -q "rubycraft-$VERSION.jar"; then
+            if ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" --jq '.assets[].name' | grep -q "rubycraft-$VERSION.jar"; then
               echo "JAR 上传后验证失败，删除草稿，避免留下没有附件的公开 Release" >&2
               gh release delete "v$VERSION" --cleanup-tag
               exit 1
