@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "XX",
+    "XX"
+  ],
+  "key": {
+    "X": { "item": "rubycraft:ruby_block" }
+  },
+  "result": { "id": "rubycraft:ruby_bricks", "count": 4 }
+}

@@ -1,0 +1,21 @@
+# Sourcery AI 审查配置：https://docs.sourcery.ai
+ignore:
+  - build
+  - .gradle
+  - run
+  - "*.png"
+rule_settings:
+  enable: [default]
+  disable: []
+rule_types:
+  - refactoring
+  - suggestion
+  - comment
+python_version: '3.9'
+rules: []
+metrics:
+  quality_threshold: 25.0
+github:
+  labels: []
+  ignore_labels:
+    - sourcery-ignore

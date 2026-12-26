@@ -3,10 +3,13 @@ name: Build
 on:
   push:
     branches: [ main ]
+  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 
+# 默认只给只读权限；只有推送 main 后的发布/日志回写任务才单独提权。
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -15,6 +18,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -33,23 +38,23 @@ jobs:
           set -o pipefail
           gradle build --no-daemon --stacktrace 2>&1 | tee build.log
 
-      - name: Report failure
+      - name: Report failure summary
         if: failure()
         shell: bash
         run: |
           if [ -f build.log ]; then
             { echo '## Build failure (log tail)'; echo '```'; tail -c 60000 build.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git fetch origin main
-            git checkout -B main origin/main
-            tail -c 300000 build.log > ci-build.log
-            git add -f ci-build.log
-            git commit -m "[skip ci] CI build failure log"
-            git push origin main
           else
             echo 'build.log not found: failure happened before the build step.' >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Upload build log
+        if: failure() && github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-build-log
+          path: build.log
+          if-no-files-found: ignore
 
       - name: Upload jar artifact
         if: success()
@@ -58,10 +63,162 @@ jobs:
           name: rubycraft-jar
           path: build/libs/*.jar
 
+  publish-log:
+    needs: [ build ]
+    if: failure() && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download build log
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-build-log
+        continue-on-error: true
+
+      - name: Publish failure log back to repo
+        shell: bash
+        run: |
+          if [ ! -f build.log ]; then
+            echo 'build.log not found: failure happened before the build step, skip.'
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          # 直接在 main 最新提交上写日志提交，不把触发构建的源码历史带回去，
+          # 避免 main 被改写历史时把已回滚的源码一起重放
+          git checkout --detach origin/main
+          tail -c 300000 build.log > ci-build.log
+          git add -f ci-build.log
+          if git diff --cached --quiet; then
+            echo 'ci-build.log 内容与已有提交一致，视为已记录，跳过'
+            exit 0
+          fi
+          git commit -m "[skip ci] CI build failure log"
+          git push origin HEAD:main || {
+            # 重试同样只在 main 最新提交上写日志提交，不重放任何源码历史
+            git fetch origin main
+            git checkout --detach origin/main
+            # 重新生成本次日志内容（build.log 是未跟踪文件，切换分支后仍在）
+            tail -c 300000 build.log > ci-build.log
+            git add -f ci-build.log
+            if git diff --cached --quiet; then
+              echo 'ci-build.log 已由更早的重试记录，跳过'
+              exit 0
+            fi
+            git commit -m "[skip ci] CI build failure log"
+            git push origin HEAD:main
+          }
+
+  release:
+    needs: [ build ]
+    if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download jar artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: rubycraft-jar
+          path: dist
+
       - name: Publish jar to Release
-        if: success()
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v1.0.0 >/dev/null 2>&1 || gh release create v1.0.0 --title "RubyCraft 1.0.0" --notes "Minecraft 1.21.1 / NeoForge 21.1.176 自动构建产物"
-          gh release upload v1.0.0 build/libs/rubycraft-1.0.0.jar --clobber
+          set -euo pipefail
+          VERSION=$(grep '^mod_version=' gradle.properties | cut -d= -f2 | tr -d '\r')
+          JAR="dist/rubycraft-$VERSION.jar"
+          ls -la dist
+          if [ ! -f "$JAR" ]; then
+            echo "JAR not found: $JAR" >&2
+            exit 1
+          fi
+          # 解析标签指向的提交，仅用于“没有 Release 但同名标签已存在”的拦截；
+          # 查不到（网络抖动等）时 TAG_KNOWN=false，不据此跳过
+          TAG_COMMIT=''
+          TAG_KNOWN=false
+          if TAG_INFO=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" 2>/dev/null); then
+            TAG_KNOWN=true
+            TAG_COMMIT=$(echo "$TAG_INFO" | jq -r '.object.sha')
+            if [ "$(echo "$TAG_INFO" | jq -r '.object.type')" = "tag" ]; then
+              TAG_COMMIT=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$TAG_COMMIT" 2>/dev/null | jq -r '.object.sha')
+            fi
+          fi
+
+          # targetCommitish 直接给出 Release 创建时的目标提交，
+          # 校验“Release 归属”不需要绕道标签，也不会因标签查询失败而误判
+          REL_INFO=$(gh release view "v$VERSION" --json isDraft,targetCommitish 2>/dev/null || true)
+
+          if [ -z "$REL_INFO" ]; then
+            # 首次发布：只允许没有“更新的成功构建”时执行。
+            # 重叠运行时旧运行直接退出、由更新的运行负责发布；
+            # 较新提交全部构建失败时，本运行仍能补上发布，不会被卡死
+            NEWER_OK=$(gh run list --workflow build.yml --branch main --status success --limit 20 \
+              --json databaseId,headSha --jq '.[] | select(.databaseId > '$GITHUB_RUN_ID') | .headSha' | head -1 || true)
+            if [ -n "$NEWER_OK" ]; then
+              echo "存在更新的成功构建 $NEWER_OK，本次跳过首次发布"
+              exit 0
+            fi
+            if [ "$TAG_KNOWN" = "true" ] && [ "$TAG_COMMIT" != "$GITHUB_SHA" ]; then
+              echo "同名标签 v$VERSION 指向 $TAG_COMMIT，不是本次构建，跳过"
+              exit 0
+            fi
+            # 先建草稿、上传并验证 JAR，再公开发布。
+            # 草稿与标签由本次运行创建，验证失败时删除是安全的
+            CREATED_HERE=false
+            if gh release create "v$VERSION" --draft --target "$GITHUB_SHA" \
+              --title "RubyCraft $VERSION" \
+              --notes "Minecraft 1.21.1 / NeoForge 21.1.176 自动构建产物"; then
+              CREATED_HERE=true
+              gh release upload "v$VERSION" "$JAR"
+              if gh release view "v$VERSION" --json assets --jq '.assets[].name' | grep -q "rubycraft-$VERSION.jar"; then
+                gh release edit "v$VERSION" --draft=false
+              else
+                echo "JAR 上传后验证失败，删除本次创建的草稿，避免留下没有附件的公开 Release" >&2
+                gh release delete "v$VERSION" --cleanup-tag
+                exit 1
+              fi
+            else
+              echo "创建草稿失败（可能已有并发运行创建了 Release）" >&2
+              exit 1
+            fi
+          else
+            # 归属校验：已有标签时以标签实际指向为准（targetCommitish 可能仍是旧值，
+            # 人工 retag 后它不反映标签当前目标）；无标签草稿才用创建时的目标提交
+            if [ "$TAG_KNOWN" = "true" ]; then
+              if [ "$TAG_COMMIT" != "$GITHUB_SHA" ]; then
+                echo "Release v$VERSION 的标签指向 $TAG_COMMIT，不是本次构建 $GITHUB_SHA，跳过"
+                exit 0
+              fi
+            else
+              TARGET=$(echo "$REL_INFO" | jq -r '.targetCommitish // empty')
+              if [ "$TARGET" != "$GITHUB_SHA" ]; then
+                echo "Release v$VERSION 的目标提交是 ${TARGET:-未知}，不是本次构建 $GITHUB_SHA，跳过"
+                exit 0
+              fi
+            fi
+            if [ "$(echo "$REL_INFO" | jq -r '.isDraft')" = "true" ]; then
+              # 草稿属于本次构建（上次运行中断后的重跑）：上传、校验后公开。
+              # 草稿不是本次运行创建的，验证失败时不删除，留给维护者处理
+              gh release upload "v$VERSION" "$JAR" --clobber
+              if gh release view "v$VERSION" --json assets --jq '.assets[].name' | grep -q "rubycraft-$VERSION.jar"; then
+                gh release edit "v$VERSION" --draft=false
+              else
+                echo "JAR 上传后验证失败，草稿保留，请人工检查" >&2
+                exit 1
+              fi
+            else
+              gh release upload "v$VERSION" "$JAR" --clobber
+            fi
+          fi

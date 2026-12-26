@@ -2,6 +2,7 @@
   "values": [
     "rubycraft:ruby_block",
     "rubycraft:ruby_ore",
-    "rubycraft:deepslate_ruby_ore"
+    "rubycraft:deepslate_ruby_ore",
+    "rubycraft:ruby_bricks"
   ]
 }
