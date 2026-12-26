@@ -1,4 +1,4 @@
-# neoforge.mods.toml —— 模组元数据，构建时由 gradle.properties 展开 ${} 变量
+# neoforge.mods.toml —— 模组元数据，构建时由 gradle.properties 展开占位变量
 modLoader="javafml"
 loaderVersion="${loader_version_range}"
 license="${mod_license}"
