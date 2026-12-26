@@ -1,0 +1,32 @@
+name: "CodeQL"
+
+# 免费安全扫描（公开仓库）：无需构建，直接静态分析 Java 源码。
+# 与 CodeRabbit 的 AI 审查互补：CodeQL 管安全漏洞，CodeRabbit 管代码质量。
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  analyze:
+    name: Analyze (java)
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: java
+          build-mode: none
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:java"
