@@ -12,7 +12,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.PickaxeItem;
 import net.minecraft.world.item.ShovelItem;
 import net.minecraft.world.item.SwordItem;
-import net.minecraft.world.item.ToolMaterial;
+import net.minecraft.world.item.Tier;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
@@ -20,6 +20,7 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.SimpleTier;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
@@ -82,58 +83,42 @@ public class RubyCraft {
             () -> new Item(new Item.Properties()));
 
     /**
-     * 工具材质。1.21 起 ToolMaterial 是一个 record：
-     *   incorrectBlocksForDrops —— 不能正确挖掘的方块标签（这里用钻石级，即能挖黑曜石）
-     *   durability              —— 耐久 1200（铁 250 / 钻石 1561 之间）
+     * 工具材质（挖掘等级）。1.21.1 使用 Tier 接口，NeoForge 提供 SimpleTier 实现：
+     *   incorrectBlocksForDrops —— 不能正确挖掘的方块标签（钻石级 = 能挖黑曜石）
+     *   uses                    —— 耐久 1200（铁 250 / 钻石 1561 之间）
      *   speed                   —— 挖掘速度 8.5（钻石 8.0）
      *   attackDamageBonus       —— 攻击伤害加成 3.0
      *   enchantmentValue        —— 附魔权重 16（越高越容易出好附魔）
      *   repairIngredient        —— 铁砧修复材料：红宝石
      *
-     * 注意：必须在注册回调内部调用（延迟创建），
-     * 否则类加载时 RUBY 还没注册完成，Ingredient.of(RUBY.get()) 会崩溃。
+     * 注意：修复材料是 Supplier<Ingredient>，延迟到实际使用时才求值，
+     * 所以这里可以安全地写成静态常量；如果直接写 Ingredient.of(RUBY.get())
+     * 则会在类加载时因 RUBY 尚未注册完成而崩溃。
      */
-    private static ToolMaterial rubyMaterial() {
-        return new ToolMaterial(
-                BlockTags.INCORRECT_FOR_DIAMOND_TOOL,
-                1200, 8.5F, 3.0F, 16,
-                Ingredient.of(RUBY.get()));
-    }
+    public static final Tier RUBY_TIER = new SimpleTier(
+            BlockTags.INCORRECT_FOR_DIAMOND_TOOL,
+            1200, 8.5F, 3.0F, 16,
+            () -> Ingredient.of(RUBY.get()));
 
     public static final DeferredItem<SwordItem> RUBY_SWORD = ITEMS.register("ruby_sword",
-            () -> {
-                ToolMaterial m = rubyMaterial();
-                return new SwordItem(m, new Item.Properties()
-                        .attributes(SwordItem.createAttributes(m, 3.0F, -2.4F)));
-            });
+            () -> new SwordItem(RUBY_TIER, new Item.Properties()
+                    .attributes(SwordItem.createAttributes(RUBY_TIER, 3.0F, -2.4F))));
 
     public static final DeferredItem<PickaxeItem> RUBY_PICKAXE = ITEMS.register("ruby_pickaxe",
-            () -> {
-                ToolMaterial m = rubyMaterial();
-                return new PickaxeItem(m, new Item.Properties()
-                        .attributes(PickaxeItem.createAttributes(m, 1.0F, -2.8F)));
-            });
+            () -> new PickaxeItem(RUBY_TIER, new Item.Properties()
+                    .attributes(PickaxeItem.createAttributes(RUBY_TIER, 1.0F, -2.8F))));
 
     public static final DeferredItem<AxeItem> RUBY_AXE = ITEMS.register("ruby_axe",
-            () -> {
-                ToolMaterial m = rubyMaterial();
-                return new AxeItem(m, new Item.Properties()
-                        .attributes(AxeItem.createAttributes(m, 5.0F, -3.0F)));
-            });
+            () -> new AxeItem(RUBY_TIER, new Item.Properties()
+                    .attributes(AxeItem.createAttributes(RUBY_TIER, 5.0F, -3.0F))));
 
     public static final DeferredItem<ShovelItem> RUBY_SHOVEL = ITEMS.register("ruby_shovel",
-            () -> {
-                ToolMaterial m = rubyMaterial();
-                return new ShovelItem(m, new Item.Properties()
-                        .attributes(ShovelItem.createAttributes(m, 1.5F, -3.0F)));
-            });
+            () -> new ShovelItem(RUBY_TIER, new Item.Properties()
+                    .attributes(ShovelItem.createAttributes(RUBY_TIER, 1.5F, -3.0F))));
 
     public static final DeferredItem<HoeItem> RUBY_HOE = ITEMS.register("ruby_hoe",
-            () -> {
-                ToolMaterial m = rubyMaterial();
-                return new HoeItem(m, new Item.Properties()
-                        .attributes(HoeItem.createAttributes(m, -3.0F, 0.0F)));
-            });
+            () -> new HoeItem(RUBY_TIER, new Item.Properties()
+                    .attributes(HoeItem.createAttributes(RUBY_TIER, -3.0F, 0.0F))));
 
     // ==================== 创造模式物品栏 ====================
 
