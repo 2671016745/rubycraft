@@ -36,10 +36,20 @@ public class RubyCraftClient {
                 RubyCraft.RUBY_CHESTPLATE.get(),
                 RubyCraft.RUBY_LEGGINGS.get(),
                 RubyCraft.RUBY_BOOTS.get());
+
+        // 方块物品（背包/手持里的方块图标）必须单独注册物品颜色处理器：
+        // ItemColors.getColor 对未注册的物品直接返回 -1，不会回落到方块颜色处理器。
+        // 漏掉这里会出现“放下的方块是红色，背包里却还是原版颜色”。
+        event.register((stack, tintIndex) -> tintIndex == 0 ? RubyCraft.RUBY_COLOR : -1,
+                RubyCraft.RUBY_BLOCK_ITEM.get(),
+                RubyCraft.RUBY_ORE_ITEM.get(),
+                RubyCraft.DEEPSLATE_RUBY_ORE_ITEM.get(),
+                RubyCraft.RUBY_LAMP_ITEM.get(),
+                RubyCraft.RUBY_BRICKS_ITEM.get());
     }
 
     /**
-     * 方块染色。方块物品的库存渲染会自动回落到方块颜色处理器，无需重复注册。
+     * 方块染色：世界中放置的方块。
      */
     @SubscribeEvent
     public static void onRegisterBlockColors(RegisterColorHandlersEvent.Block event) {
