@@ -1,0 +1,29 @@
+# neoforge.mods.toml —— 模组元数据，构建时由 gradle.properties 展开 ${} 变量
+modLoader="javafml"
+loaderVersion="${loader_version_range}"
+license="${mod_license}"
+issueTrackerURL="https://github.com/2671016745/rubycraft/issues"
+
+[[mods]]
+modId="${mod_id}"
+version="${mod_version}"
+displayName="${mod_name}"
+displayURL="https://github.com/2671016745/rubycraft"
+authors="${mod_authors}"
+description='''${mod_description}'''
+
+# 依赖：NeoForge 本体
+[[dependencies.${mod_id}]]
+    modId="neoforge"
+    type="required"
+    versionRange="${neo_version_range}"
+    ordering="NONE"
+    side="BOTH"
+
+# 依赖：Minecraft 版本范围
+[[dependencies.${mod_id}]]
+    modId="minecraft"
+    type="required"
+    versionRange="${minecraft_version_range}"
+    ordering="NONE"
+    side="BOTH"
