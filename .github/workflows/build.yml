@@ -90,8 +90,19 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           tail -c 300000 build.log > ci-build.log
           git add -f ci-build.log
+          if git diff --cached --quiet; then
+            echo 'ci-build.log 内容与已有提交一致，视为已记录，跳过'
+            exit 0
+          fi
           git commit -m "[skip ci] CI build failure log"
-          git push origin HEAD:main
+          # main 可能已被其他推送或更早的重试推进，先取最新再变基，避免非快进被拒
+          git fetch origin main
+          git rebase origin/main
+          git push origin HEAD:main || {
+            git fetch origin main
+            git rebase origin/main
+            git push origin HEAD:main
+          }
 
   release:
     needs: [ build ]
@@ -123,10 +134,24 @@ jobs:
             exit 1
           fi
           if gh release view "v$VERSION" >/dev/null 2>&1; then
+            # 已存在：只有标签仍指向本次构建的提交才覆盖上传；
+            # 否则说明有更新的运行在发布本版本，跳过，避免旧构建覆盖新 JAR
+            TAG_SHA=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --jq '.object.sha' 2>/dev/null || echo '')
+            if [ "$TAG_SHA" != "$GITHUB_SHA" ]; then
+              echo "Release v$VERSION 的标签指向 $TAG_SHA，不是本次构建 $GITHUB_SHA，跳过发布"
+              exit 0
+            fi
             gh release upload "v$VERSION" "$JAR" --clobber
           else
-            # 一条命令同时建版本、建标签并附上 JAR，避免出现“版本已公开但没附件”的空窗
-            gh release create "v$VERSION" "$JAR" --target "$GITHUB_SHA" \
+            # 先建草稿、上传并验证 JAR，再公开发布，避免“Release 已公开但附件缺失”
+            gh release create "v$VERSION" --draft --target "$GITHUB_SHA" \
               --title "RubyCraft $VERSION" \
               --notes "Minecraft 1.21.1 / NeoForge 21.1.176 自动构建产物"
+            gh release upload "v$VERSION" "$JAR"
+            if ! gh release view "v$VERSION" --json assets --jq '.assets[].name' | grep -q "rubycraft-$VERSION.jar"; then
+              echo "JAR 上传后验证失败，删除草稿，避免留下没有附件的公开 Release" >&2
+              gh release delete "v$VERSION" --cleanup-tag
+              exit 1
+            fi
+            gh release edit "v$VERSION" --draft=false
           fi
