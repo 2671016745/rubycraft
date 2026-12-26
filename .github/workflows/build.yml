@@ -194,11 +194,19 @@ jobs:
               exit 1
             fi
           else
-            # 用 Release 自己的目标提交校验归属：查不到或指向别的提交都跳过
-            TARGET=$(echo "$REL_INFO" | jq -r '.targetCommitish // empty')
-            if [ "$TARGET" != "$GITHUB_SHA" ]; then
-              echo "Release v$VERSION 的目标提交是 ${TARGET:-未知}，不是本次构建 $GITHUB_SHA，跳过"
-              exit 0
+            # 归属校验：已有标签时以标签实际指向为准（targetCommitish 可能仍是旧值，
+            # 人工 retag 后它不反映标签当前目标）；无标签草稿才用创建时的目标提交
+            if [ "$TAG_KNOWN" = "true" ]; then
+              if [ "$TAG_COMMIT" != "$GITHUB_SHA" ]; then
+                echo "Release v$VERSION 的标签指向 $TAG_COMMIT，不是本次构建 $GITHUB_SHA，跳过"
+                exit 0
+              fi
+            else
+              TARGET=$(echo "$REL_INFO" | jq -r '.targetCommitish // empty')
+              if [ "$TARGET" != "$GITHUB_SHA" ]; then
+                echo "Release v$VERSION 的目标提交是 ${TARGET:-未知}，不是本次构建 $GITHUB_SHA，跳过"
+                exit 0
+              fi
             fi
             if [ "$(echo "$REL_INFO" | jq -r '.isDraft')" = "true" ]; then
               # 草稿属于本次构建（上次运行中断后的重跑）：上传、校验后公开。
