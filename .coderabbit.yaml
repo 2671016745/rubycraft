@@ -1,0 +1,20 @@
+# CodeRabbit AI 代码审查配置
+# 文档：https://docs.coderabbit.ai
+# 安装 GitHub App 后，每个 PR 会自动获得中文逐行审查 + 变更总结。
+language: "zh-CN"
+
+reviews:
+  profile: "chill"              # 语气友好，少吹毛求疵
+  request_changes_workflow: false
+  high_level_summary: true       # 生成 PR 高层总结
+  poem: false
+  review_status: true
+  collapse_walkthrough: false
+  auto_review:
+    enabled: true                # PR 打开时自动审查
+    drafts: false                # 草稿不审查
+    base_branches:
+      - main
+
+chat:
+  auto_reply: true               # 在评论里 @coderabbitai 可对话追问
