@@ -100,8 +100,15 @@ jobs:
           fi
           git commit -m "[skip ci] CI build failure log"
           git push origin HEAD:main || {
+            # 重试同样只在 main 最新提交上写日志提交，不重放任何源码历史
             git fetch origin main
-            git rebase origin/main
+            git checkout --detach origin/main
+            git add -f ci-build.log
+            if git diff --cached --quiet; then
+              echo 'ci-build.log 已由更早的重试记录，跳过'
+              exit 0
+            fi
+            git commit -m "[skip ci] CI build failure log"
             git push origin HEAD:main
           }
 
@@ -111,6 +118,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -134,51 +142,66 @@ jobs:
             echo "JAR not found: $JAR" >&2
             exit 1
           fi
+          # 解析标签指向的提交：附注标签要先取 tag 对象再取其目标提交；
+          # 标签不存在时 gh api 失败，TAG_COMMIT 保持为空
+          TAG_COMMIT=''
+          if TAG_INFO=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" 2>/dev/null); then
+            TAG_COMMIT=$(echo "$TAG_INFO" | jq -r '.object.sha')
+            if [ "$(echo "$TAG_INFO" | jq -r '.object.type')" = "tag" ]; then
+              TAG_COMMIT=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$TAG_COMMIT" 2>/dev/null | jq -r '.object.sha')
+            fi
+          fi
+
           REL_INFO=$(gh release view "v$VERSION" --json isDraft 2>/dev/null || true)
 
           if [ -z "$REL_INFO" ]; then
             # 首次发布：只允许没有“更新的成功构建”时执行。
             # 重叠运行时旧运行直接退出、由更新的运行负责发布；
             # 较新提交全部构建失败时，本运行仍能补上发布，不会被卡死
-            NEWER_OK=$(gh run list --branch main --status success --limit 20 \
+            NEWER_OK=$(gh run list --workflow build.yml --branch main --status success --limit 20 \
               --json databaseId,headSha --jq '.[] | select(.databaseId > '$GITHUB_RUN_ID') | .headSha' | head -1 || true)
             if [ -n "$NEWER_OK" ]; then
               echo "存在更新的成功构建 $NEWER_OK，本次跳过首次发布"
               exit 0
             fi
-            # 同名标签已存在但还没有 Release：GitHub 建 Release 时不使用请求的目标提交，
-            # 跳过，避免“附件来自本次构建、标签却指向原提交”
-            TAG_SHA=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --jq '.object.sha' 2>/dev/null || echo '')
-            if [ -n "$TAG_SHA" ] && [ "$TAG_SHA" != "$GITHUB_SHA" ]; then
-              echo "同名标签 v$VERSION 指向 $TAG_SHA，不是本次构建，跳过"
+            if [ -n "$TAG_COMMIT" ] && [ "$TAG_COMMIT" != "$GITHUB_SHA" ]; then
+              echo "同名标签 v$VERSION 指向 $TAG_COMMIT，不是本次构建，跳过"
               exit 0
             fi
             # 先建草稿、上传并验证 JAR，再公开发布。
-            # 草稿与标签都由本次运行创建，验证失败时删除是安全的
-            gh release create "v$VERSION" --draft --target "$GITHUB_SHA" \
+            # 草稿与标签由本次运行创建，验证失败时删除是安全的
+            CREATED_HERE=false
+            if gh release create "v$VERSION" --draft --target "$GITHUB_SHA" \
               --title "RubyCraft $VERSION" \
-              --notes "Minecraft 1.21.1 / NeoForge 21.1.176 自动构建产物"
-            gh release upload "v$VERSION" "$JAR"
-            if ! gh release view "v$VERSION" --json assets --jq '.assets[].name' | grep -q "rubycraft-$VERSION.jar"; then
-              echo "JAR 上传后验证失败，删除本次创建的草稿，避免留下没有附件的公开 Release" >&2
-              gh release delete "v$VERSION" --cleanup-tag
-              exit 1
-            fi
-            gh release edit "v$VERSION" --draft=false
-          else
-            TAG_SHA=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --jq '.object.sha' 2>/dev/null || echo '')
-            if [ "$TAG_SHA" != "$GITHUB_SHA" ]; then
-              echo "Release v$VERSION 的标签指向 $TAG_SHA，不是本次构建 $GITHUB_SHA，跳过"
-              exit 0
-            fi
-            if [ "$(echo "$REL_INFO" | jq -r '.isDraft')" = "true" ]; then
-              # 草稿属于本次构建（上次运行中断后的重跑）：上传、校验后公开
+              --notes "Minecraft 1.21.1 / NeoForge 21.1.176 自动构建产物"; then
+              CREATED_HERE=true
               gh release upload "v$VERSION" "$JAR"
-              if ! gh release view "v$VERSION" --json assets --jq '.assets[].name' | grep -q "rubycraft-$VERSION.jar"; then
+              if gh release view "v$VERSION" --json assets --jq '.assets[].name' | grep -q "rubycraft-$VERSION.jar"; then
+                gh release edit "v$VERSION" --draft=false
+              else
+                echo "JAR 上传后验证失败，删除本次创建的草稿，避免留下没有附件的公开 Release" >&2
                 gh release delete "v$VERSION" --cleanup-tag
                 exit 1
               fi
-              gh release edit "v$VERSION" --draft=false
+            else
+              echo "创建草稿失败（可能已有并发运行创建了 Release）" >&2
+              exit 1
+            fi
+          else
+            if [ -n "$TAG_COMMIT" ] && [ "$TAG_COMMIT" != "$GITHUB_SHA" ]; then
+              echo "Release v$VERSION 的标签指向 $TAG_COMMIT，不是本次构建 $GITHUB_SHA，跳过"
+              exit 0
+            fi
+            if [ "$(echo "$REL_INFO" | jq -r '.isDraft')" = "true" ]; then
+              # 草稿属于本次构建（上次运行中断后的重跑）：上传、校验后公开。
+              # 草稿不是本次运行创建的，验证失败时不删除，留给维护者处理
+              gh release upload "v$VERSION" "$JAR"
+              if gh release view "v$VERSION" --json assets --jq '.assets[].name' | grep -q "rubycraft-$VERSION.jar"; then
+                gh release edit "v$VERSION" --draft=false
+              else
+                echo "JAR 上传后验证失败，草稿保留，请人工检查" >&2
+                exit 1
+              fi
             else
               gh release upload "v$VERSION" "$JAR" --clobber
             fi
