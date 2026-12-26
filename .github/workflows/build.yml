@@ -33,15 +33,23 @@ jobs:
           set -o pipefail
           gradle build --no-daemon --stacktrace 2>&1 | tee build.log
 
-      - name: Publish failure log back to repo
+      - name: Report failure
         if: failure()
+        shell: bash
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          tail -c 300000 build.log > ci-build.log
-          git add -f ci-build.log
-          git commit -m "[skip ci] CI build failure log"
-          git push
+          if [ -f build.log ]; then
+            { echo '## Build failure (log tail)'; echo '```'; tail -c 60000 build.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git fetch origin main
+            git checkout -B main origin/main
+            tail -c 300000 build.log > ci-build.log
+            git add -f ci-build.log
+            git commit -m "[skip ci] CI build failure log"
+            git push origin main
+          else
+            echo 'build.log not found: failure happened before the build step.' >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload jar artifact
         if: success()
