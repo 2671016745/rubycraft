@@ -1,8 +1,13 @@
 package com.rubycraft;
 
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.food.FoodProperties;
+import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.AxeItem;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
@@ -13,6 +18,7 @@ import net.minecraft.world.item.PickaxeItem;
 import net.minecraft.world.item.ShovelItem;
 import net.minecraft.world.item.SwordItem;
 import net.minecraft.world.item.Tier;
+import net.minecraft.world.item.component.DyedItemColor;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
@@ -34,6 +40,9 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 public class RubyCraft {
 
     public static final String MODID = "rubycraft";
+
+    /** 红宝石色（Ruby Red），物品/方块染色与盔甲默认染料共用 */
+    public static final int RUBY_COLOR = 0xE0115F;
 
     // DeferredRegister（延迟注册器）：先把"要注册什么"记下来，
     // 等 NeoForge 在正确的时机触发注册事件时再真正创建对象。
@@ -68,6 +77,22 @@ public class RubyCraft {
                     .requiresCorrectToolForDrops()
                     .sound(SoundType.DEEPSLATE)));
 
+    /** 红宝石灯：恒定亮度 15，玻璃音效，徒手即可挖掘 */
+    public static final DeferredBlock<Block> RUBY_LAMP = BLOCKS.register("ruby_lamp",
+            () -> new Block(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.COLOR_RED)
+                    .strength(0.3F)
+                    .sound(SoundType.GLASS)
+                    .lightLevel(state -> 15)));
+
+    /** 红宝石砖：装饰建筑方块，任何镐可挖 */
+    public static final DeferredBlock<Block> RUBY_BRICKS = BLOCKS.register("ruby_bricks",
+            () -> new Block(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.COLOR_RED)
+                    .strength(2.0F, 6.0F)
+                    .requiresCorrectToolForDrops()
+                    .sound(SoundType.STONE)));
+
     // 方块要有对应的 BlockItem 才能拿在手里 / 放进背包
     public static final DeferredItem<BlockItem> RUBY_BLOCK_ITEM =
             ITEMS.registerSimpleBlockItem("ruby_block", RUBY_BLOCK);
@@ -75,6 +100,10 @@ public class RubyCraft {
             ITEMS.registerSimpleBlockItem("ruby_ore", RUBY_ORE);
     public static final DeferredItem<BlockItem> DEEPSLATE_RUBY_ORE_ITEM =
             ITEMS.registerSimpleBlockItem("deepslate_ruby_ore", DEEPSLATE_RUBY_ORE);
+    public static final DeferredItem<BlockItem> RUBY_LAMP_ITEM =
+            ITEMS.registerSimpleBlockItem("ruby_lamp", RUBY_LAMP);
+    public static final DeferredItem<BlockItem> RUBY_BRICKS_ITEM =
+            ITEMS.registerSimpleBlockItem("ruby_bricks", RUBY_BRICKS);
 
     // ==================== 物品 ====================
 
@@ -82,18 +111,26 @@ public class RubyCraft {
     public static final DeferredItem<Item> RUBY = ITEMS.register("ruby",
             () -> new Item(new Item.Properties()));
 
+    /** 红宝石粒：9 粒 = 1 颗红宝石，方便小额交易与合成 */
+    public static final DeferredItem<Item> RUBY_NUGGET = ITEMS.register("ruby_nugget",
+            () -> new Item(new Item.Properties()));
+
     /**
-     * 工具材质（挖掘等级）。1.21.1 使用 Tier 接口，NeoForge 提供 SimpleTier 实现：
-     *   incorrectBlocksForDrops —— 不能正确挖掘的方块标签（钻石级 = 能挖黑曜石）
-     *   uses                    —— 耐久 1200（铁 250 / 钻石 1561 之间）
-     *   speed                   —— 挖掘速度 8.5（钻石 8.0）
-     *   attackDamageBonus       —— 攻击伤害加成 3.0
-     *   enchantmentValue        —— 附魔权重 16（越高越容易出好附魔）
-     *   repairIngredient        —— 铁砧修复材料：红宝石
-     *
-     * 注意：修复材料是 Supplier<Ingredient>，延迟到实际使用时才求值，
-     * 所以这里可以安全地写成静态常量；如果直接写 Ingredient.of(RUBY.get())
-     * 则会在类加载时因 RUBY 尚未注册完成而崩溃。
+     * 红宝石苹果：金苹果同款效果（生命恢复 II + 伤害吸收），随时可食用。
+     * effect() 第一个参数是 Supplier<MobEffectInstance>，延迟到食用时才创建效果实例。
+     */
+    public static final DeferredItem<Item> RUBY_APPLE = ITEMS.register("ruby_apple",
+            () -> new Item(new Item.Properties().food(new FoodProperties.Builder()
+                    .nutrition(4)
+                    .saturationModifier(1.2F)
+                    .alwaysEdible()
+                    .effect(() -> new MobEffectInstance(MobEffects.REGENERATION, 100, 1), 1.0F)
+                    .effect(() -> new MobEffectInstance(MobEffects.ABSORPTION, 2400, 0), 1.0F)
+                    .build())));
+
+    /**
+     * 工具材质（挖掘等级）。1.21.1 使用 Tier 接口，NeoForge 提供 SimpleTier 实现。
+     * 修复材料是 Supplier<Ingredient>，延迟求值，避免注册顺序问题。
      */
     public static final Tier RUBY_TIER = new SimpleTier(
             BlockTags.INCORRECT_FOR_DIAMOND_TOOL,
@@ -120,6 +157,37 @@ public class RubyCraft {
             () -> new HoeItem(RUBY_TIER, new Item.Properties()
                     .attributes(HoeItem.createAttributes(RUBY_TIER, -3.0F, 0.0F))));
 
+    // ==================== 盔甲（可染色） ====================
+    //
+    // 零贴图方案：材质层指向原版皮革盔甲贴图（见 RubyArmorMaterials），
+    // 层标记 dyeable=true，物品加入 minecraft:dyeable 标签后，
+    // 渲染时读取 DYED_COLOR 组件上色。这里给每件盔甲预设默认染料 = 红宝石色，
+    // 玩家还可以用任意染料在工作台重新染色（原版皮革染色配方自动生效）。
+
+    public static final DeferredItem<ArmorItem> RUBY_HELMET = ITEMS.register("ruby_helmet",
+            () -> new ArmorItem(RubyArmorMaterials.RUBY_ARMOR, ArmorItem.Type.HELMET,
+                    new Item.Properties()
+                            .durability(ArmorItem.Type.HELMET.getDurability(30))
+                            .component(DataComponents.DYED_COLOR, new DyedItemColor(RUBY_COLOR, false))));
+
+    public static final DeferredItem<ArmorItem> RUBY_CHESTPLATE = ITEMS.register("ruby_chestplate",
+            () -> new ArmorItem(RubyArmorMaterials.RUBY_ARMOR, ArmorItem.Type.CHESTPLATE,
+                    new Item.Properties()
+                            .durability(ArmorItem.Type.CHESTPLATE.getDurability(30))
+                            .component(DataComponents.DYED_COLOR, new DyedItemColor(RUBY_COLOR, false))));
+
+    public static final DeferredItem<ArmorItem> RUBY_LEGGINGS = ITEMS.register("ruby_leggings",
+            () -> new ArmorItem(RubyArmorMaterials.RUBY_ARMOR, ArmorItem.Type.LEGGINGS,
+                    new Item.Properties()
+                            .durability(ArmorItem.Type.LEGGINGS.getDurability(30))
+                            .component(DataComponents.DYED_COLOR, new DyedItemColor(RUBY_COLOR, false))));
+
+    public static final DeferredItem<ArmorItem> RUBY_BOOTS = ITEMS.register("ruby_boots",
+            () -> new ArmorItem(RubyArmorMaterials.RUBY_ARMOR, ArmorItem.Type.BOOTS,
+                    new Item.Properties()
+                            .durability(ArmorItem.Type.BOOTS.getDurability(30))
+                            .component(DataComponents.DYED_COLOR, new DyedItemColor(RUBY_COLOR, false))));
+
     // ==================== 创造模式物品栏 ====================
 
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> RUBY_TAB =
@@ -128,7 +196,11 @@ public class RubyCraft {
                     .icon(() -> new ItemStack(RUBY.get()))
                     .displayItems((parameters, output) -> {
                         output.accept(RUBY.get());
+                        output.accept(RUBY_NUGGET.get());
+                        output.accept(RUBY_APPLE.get());
                         output.accept(RUBY_BLOCK_ITEM.get());
+                        output.accept(RUBY_BRICKS_ITEM.get());
+                        output.accept(RUBY_LAMP_ITEM.get());
                         output.accept(RUBY_ORE_ITEM.get());
                         output.accept(DEEPSLATE_RUBY_ORE_ITEM.get());
                         output.accept(RUBY_SWORD.get());
@@ -136,6 +208,10 @@ public class RubyCraft {
                         output.accept(RUBY_AXE.get());
                         output.accept(RUBY_SHOVEL.get());
                         output.accept(RUBY_HOE.get());
+                        output.accept(RUBY_HELMET.get());
+                        output.accept(RUBY_CHESTPLATE.get());
+                        output.accept(RUBY_LEGGINGS.get());
+                        output.accept(RUBY_BOOTS.get());
                     })
                     .build());
 

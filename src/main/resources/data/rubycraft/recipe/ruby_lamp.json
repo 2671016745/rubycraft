@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    " X ",
+    "XGX",
+    " X "
+  ],
+  "key": {
+    "X": { "item": "rubycraft:ruby" },
+    "G": { "item": "minecraft:glowstone" }
+  },
+  "result": { "id": "rubycraft:ruby_lamp", "count": 1 }
+}

@@ -1,12 +1,20 @@
 {
   "itemGroup.rubycraft": "红宝石工艺",
   "item.rubycraft.ruby": "红宝石",
+  "item.rubycraft.ruby_nugget": "红宝石粒",
+  "item.rubycraft.ruby_apple": "红宝石苹果",
   "item.rubycraft.ruby_sword": "红宝石剑",
   "item.rubycraft.ruby_pickaxe": "红宝石镐",
   "item.rubycraft.ruby_axe": "红宝石斧",
   "item.rubycraft.ruby_shovel": "红宝石锹",
   "item.rubycraft.ruby_hoe": "红宝石锄",
+  "item.rubycraft.ruby_helmet": "红宝石头盔",
+  "item.rubycraft.ruby_chestplate": "红宝石胸甲",
+  "item.rubycraft.ruby_leggings": "红宝石护腿",
+  "item.rubycraft.ruby_boots": "红宝石靴子",
   "block.rubycraft.ruby_block": "红宝石块",
+  "block.rubycraft.ruby_bricks": "红宝石砖",
+  "block.rubycraft.ruby_lamp": "红宝石灯",
   "block.rubycraft.ruby_ore": "红宝石矿石",
   "block.rubycraft.deepslate_ruby_ore": "深层红宝石矿石"
 }

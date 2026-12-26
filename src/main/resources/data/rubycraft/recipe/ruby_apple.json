@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "food",
+  "pattern": [
+    "XXX",
+    "XAX",
+    "XXX"
+  ],
+  "key": {
+    "X": { "item": "rubycraft:ruby" },
+    "A": { "item": "minecraft:apple" }
+  },
+  "result": { "id": "rubycraft:ruby_apple", "count": 1 }
+}

@@ -3,6 +3,8 @@ name: Build
 on:
   push:
     branches: [ main ]
+  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 
 permissions:
@@ -33,23 +35,28 @@ jobs:
           set -o pipefail
           gradle build --no-daemon --stacktrace 2>&1 | tee build.log
 
-      - name: Report failure
+      - name: Report failure summary
         if: failure()
         shell: bash
         run: |
           if [ -f build.log ]; then
             { echo '## Build failure (log tail)'; echo '```'; tail -c 60000 build.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git fetch origin main
-            git checkout -B main origin/main
-            tail -c 300000 build.log > ci-build.log
-            git add -f ci-build.log
-            git commit -m "[skip ci] CI build failure log"
-            git push origin main
           else
             echo 'build.log not found: failure happened before the build step.' >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Publish failure log back to repo
+        if: failure() && github.event_name == 'push'
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B main origin/main
+          tail -c 300000 build.log > ci-build.log
+          git add -f ci-build.log
+          git commit -m "[skip ci] CI build failure log"
+          git push origin main
 
       - name: Upload jar artifact
         if: success()
@@ -59,9 +66,10 @@ jobs:
           path: build/libs/*.jar
 
       - name: Publish jar to Release
-        if: success()
+        if: success() && github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v1.0.0 >/dev/null 2>&1 || gh release create v1.0.0 --title "RubyCraft 1.0.0" --notes "Minecraft 1.21.1 / NeoForge 21.1.176 自动构建产物"
-          gh release upload v1.0.0 build/libs/rubycraft-1.0.0.jar --clobber
+          VERSION=$(grep '^mod_version=' gradle.properties | cut -d= -f2)
+          gh release view "v$VERSION" >/dev/null 2>&1 || gh release create "v$VERSION" --title "RubyCraft $VERSION" --notes "Minecraft 1.21.1 / NeoForge 21.1.176 自动构建产物"
+          gh release upload "v$VERSION" "build/libs/rubycraft-$VERSION.jar" --clobber
