@@ -32,7 +32,7 @@ gradle build
 # 产物位于 build/libs/
 ```
 
-推送代码或提交 PR 时，GitHub Actions 会自动构建；合并到 main 后自动把 jar 发布到对应版本的 Release。
+推送代码或提交 PR 时，GitHub Actions 会自动构建；合并到 main 后自动把 jar 发布到对应版本的 Release。注意：同一版本号的重复合并不会更新已发布的 Release，要发布新 jar 请先升 `gradle.properties` 的 `mod_version`。
 
 开发调试：`gradle runClient` 启动开发客户端。
 
