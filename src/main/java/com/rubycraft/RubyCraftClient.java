@@ -29,9 +29,10 @@ public class RubyCraftClient {
                 RubyCraft.RUBY_SHOVEL.get(),
                 RubyCraft.RUBY_HOE.get());
 
-        // 盔甲图标：layer0 皮革底色按染料上色（默认红宝石色），layer1 皮革细节层不染
+        // 盔甲图标：layer0 皮革底色按染料上色（默认红宝石色），layer1 皮革细节层不染。
+        // 存储的 DYED_COLOR 可能是只含 RGB 的旧值（alpha=0 → 渲染透明），统一补满 alpha
         event.register((stack, tintIndex) -> tintIndex == 0
-                        ? DyedItemColor.getOrDefault(stack, RubyCraft.RUBY_COLOR) : -1,
+                        ? (DyedItemColor.getOrDefault(stack, RubyCraft.RUBY_COLOR) | 0xFF000000) : -1,
                 RubyCraft.RUBY_HELMET.get(),
                 RubyCraft.RUBY_CHESTPLATE.get(),
                 RubyCraft.RUBY_LEGGINGS.get(),
