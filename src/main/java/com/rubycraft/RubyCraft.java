@@ -41,8 +41,12 @@ public class RubyCraft {
 
     public static final String MODID = "rubycraft";
 
-    /** 红宝石色（Ruby Red），物品/方块染色与盔甲默认染料共用 */
-    public static final int RUBY_COLOR = 0xE0115F;
+    /**
+     * 红宝石色（Ruby Red）。物品/方块颜色处理器按 32 位 ARGB 解析，
+     * 必须带满 alpha（0xFF），只写 24 位 RGB（如 0xE0115F）会被解析成 alpha=0，
+     * 物品渲染成全透明。方块颜色不受 alpha 影响，但统一带 alpha 最保险。
+     */
+    public static final int RUBY_COLOR = 0xFFE0115F;
 
     // DeferredRegister（延迟注册器）：先把"要注册什么"记下来，
     // 等 NeoForge 在正确的时机触发注册事件时再真正创建对象。
